@@ -15,6 +15,9 @@ updates:
       # major/minor-линиями делаем вручную; патчи получаем через compose pull.
       - dependency-name: mongo
         update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      # Переход PostgreSQL на новую основную версию требует миграции данных.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
       # Плаваем на мажорном теге 9 (минорные приезжают через compose pull).
       # У образа есть датированные snapshot-теги (2026-06-16-1), которые
       # Dependabot считает «новее» — шум. Следующий мажор возьмём руками.
