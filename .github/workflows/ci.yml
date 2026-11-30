@@ -202,6 +202,27 @@ jobs:
           test "$UP" -eq 9
           echo "monitoring: OK ($UP таргетов up)"
 
+      - name: Проверить подключение экспортёров к базам
+        run: |
+          set -a; source .env; set +a
+          QUERY='redis_up{job="redis"} or mongodb_up{job=~"mongodb|mongodb9"}'
+
+          # После старта базы экспортёру может понадобиться ещё один скрейп.
+          for _ in $(seq 1 24); do
+            if METRICS=$(curl -fsSG --max-time 5 --data-urlencode "query=$QUERY" \
+              "http://127.0.0.1:${PROMETHEUS_PORT}/api/v1/query") && jq -e '
+                .status == "success" and .data.resultType == "vector" and
+                ([.data.result[] | [.metric.job, .value[1]]] | sort) ==
+                  [["mongodb", "1"], ["mongodb9", "1"], ["redis", "1"]]
+              ' <<< "$METRICS" > /dev/null; then
+              echo "monitoring: Redis, MongoDB 8 и MongoDB 9 доступны через экспортёры"
+              exit 0
+            fi
+            sleep 5
+          done
+          printf 'Экспортёры не подтвердили подключение ко всем базам: %s\n' "$METRICS" >&2
+          exit 1
+
       - name: Цикл аварии — бэкап, потеря данных, restore.sh
         run: |
           # маркерные данные в каждом сервисе
