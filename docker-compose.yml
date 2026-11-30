@@ -517,7 +517,7 @@ services:
   # mongodb в Prometheus (up):
   # kics-scan ignore-block
   mongodb-exporter:
-    image: percona/mongodb_exporter:0.54.0
+    image: percona/mongodb_exporter:0.55.0
     profiles: ["monitoring"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -532,7 +532,7 @@ services:
   # Отсутствие depends_on позволяет включать monitoring без mongodb9.
   # kics-scan ignore-block
   mongodb9-exporter:
-    image: percona/mongodb_exporter:0.54.0
+    image: percona/mongodb_exporter:0.55.0
     profiles: ["monitoring"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
