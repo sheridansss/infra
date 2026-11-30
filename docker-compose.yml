@@ -4,6 +4,8 @@
 # Каждый сервис — в одноимённом профиле: состав стека выбирает COMPOSE_PROFILES
 # в .env, сервис вне списка не поднимается. Применить изменение состава:
 # bash deploy/apply-profiles.sh (см. README, «Отключение ненужных сервисов»).
+# Compose подставляет переменные до отбора профилей, поэтому обязательные
+# учётные данные проверяются при запуске соответствующего контейнера.
 name: services
 
 services:
@@ -40,10 +42,18 @@ services:
     depends_on:
       mongo-keyfile:
         condition: service_completed_successfully
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        : "$${MONGO_INITDB_ROOT_USERNAME:?Set MONGO_ROOT_USER in .env}"
+        : "$${MONGO_INITDB_ROOT_PASSWORD:?Set MONGO_ROOT_PASSWORD in .env}"
+        exec docker-entrypoint.sh "$$@"
+      - mongodb
     command: ["--replSet", "rs0", "--keyFile", "/data/keyfile/mongo-keyfile", "--bind_ip_all"]
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:?is not set, see .env.example}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:?is not set, see .env.example}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-}
     ports:
       - "${BIND_IP:-127.0.0.1}:${MONGO_PORT:-27017}:27017"
     volumes:
@@ -94,10 +104,18 @@ services:
     depends_on:
       mongo9-keyfile:
         condition: service_completed_successfully
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        : "$${MONGO_INITDB_ROOT_USERNAME:?Set MONGO9_ROOT_USER in .env}"
+        : "$${MONGO_INITDB_ROOT_PASSWORD:?Set MONGO9_ROOT_PASSWORD in .env}"
+        exec docker-entrypoint.sh "$$@"
+      - mongodb9 # $0 для bash -c, чтобы сохранить все аргументы command
     command: ["--replSet", "rs9", "--keyFile", "/data/keyfile/mongo-keyfile", "--bind_ip_all"]
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO9_ROOT_USER:?is not set, see .env.example}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO9_ROOT_PASSWORD:?is not set, see .env.example}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO9_ROOT_USER:-}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO9_ROOT_PASSWORD:-}
     ports:
       - "${BIND_IP:-127.0.0.1}:${MONGO9_PORT:-27018}:27017"
     volumes:
@@ -121,10 +139,21 @@ services:
     profiles: ["redis"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?is not set, see .env.example}", "--appendonly", "yes"]
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        : "$${REDISCLI_AUTH:?Set REDIS_PASSWORD in .env}"
+        if [ "$$#" -eq 0 ]; then
+          set -- redis-server --requirepass "$$REDISCLI_AUTH" --appendonly yes
+        fi
+        exec docker-entrypoint.sh "$$@"
+      - redis
+    # Пустая команда включает штатный запуск из entrypoint.
+    command: []
     environment:
       # redis-cli в healthcheck читает пароль отсюда — не нужен флаг -a
-      REDISCLI_AUTH: ${REDIS_PASSWORD}
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-}
     ports:
       - "${BIND_IP:-127.0.0.1}:${REDIS_PORT:-6379}:6379"
     volumes:
@@ -145,9 +174,18 @@ services:
     hostname: rabbitmq
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        : "$${RABBITMQ_DEFAULT_USER:?Set RABBITMQ_USER in .env}"
+        : "$${RABBITMQ_DEFAULT_PASS:?Set RABBITMQ_PASSWORD in .env}"
+        exec docker-entrypoint.sh "$$@"
+      - rabbitmq
+    command: ["rabbitmq-server"]
     environment:
-      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?is not set, see .env.example}
-      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?is not set, see .env.example}
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-}
     ports:
       - "${BIND_IP:-127.0.0.1}:${RABBITMQ_PORT:-5672}:5672"
       - "${BIND_IP:-127.0.0.1}:${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
@@ -164,26 +202,36 @@ services:
   seaweedfs:
     # Объектное S3-хранилище по умолчанию (см. README, «Объектное хранилище»).
     # Режим mini: master + volume + filer + S3 + веб-админка в одном процессе.
-    image: chrislusf/seaweedfs:4.53
+    image: chrislusf/seaweedfs:4.55
     profiles: ["seaweedfs"]
     # стабильный идентификатор узла вместо меняющегося IP контейнера
     hostname: seaweedfs
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        : "$${AWS_ACCESS_KEY_ID:?Set SEAWEEDFS_USER in .env}"
+        : "$${AWS_SECRET_ACCESS_KEY:?Set SEAWEEDFS_PASSWORD in .env}"
+        if [ "$${1:-}" = mini ]; then
+          shift
+          set -- mini "-admin.user=$$AWS_ACCESS_KEY_ID" "-admin.password=$$AWS_SECRET_ACCESS_KEY" "$$@"
+        fi
+        exec /entrypoint.sh "$$@"
+      - seaweedfs
     command:
       - mini
       - -dir=/data
       - -ip=seaweedfs
-      - -admin.user=${SEAWEEDFS_USER:?is not set, see .env.example}
-      - -admin.password=${SEAWEEDFS_PASSWORD:?is not set, see .env.example}
       # prometheus-метрики (порт только внутри docker-сети)
       - -metricsPort=9327
       # в новых релизах телеметрия включена по умолчанию
       - -master.telemetry=false
     environment:
       # S3-креды: применяются при каждом старте (смена пароля = up -d seaweedfs)
-      AWS_ACCESS_KEY_ID: ${SEAWEEDFS_USER}
-      AWS_SECRET_ACCESS_KEY: ${SEAWEEDFS_PASSWORD}
+      AWS_ACCESS_KEY_ID: ${SEAWEEDFS_USER:-}
+      AWS_SECRET_ACCESS_KEY: ${SEAWEEDFS_PASSWORD:-}
     ports:
       - "${BIND_IP:-127.0.0.1}:${SEAWEEDFS_S3_PORT:-8333}:8333"
       - "${BIND_IP:-127.0.0.1}:${SEAWEEDFS_ADMIN_PORT:-23646}:23646"
@@ -206,12 +254,20 @@ services:
     profiles: ["tools"]
     restart: "no"
     security_opt: ["no-new-privileges:true"]
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        : "$${RCLONE_CONFIG_S3_ACCESS_KEY_ID:?Set SEAWEEDFS_USER in .env}"
+        : "$${RCLONE_CONFIG_S3_SECRET_ACCESS_KEY:?Set SEAWEEDFS_PASSWORD in .env}"
+        exec rclone "$$@"
+      - s3-client
     environment:
       RCLONE_CONFIG: /dev/null
       RCLONE_CONFIG_S3_TYPE: s3
       RCLONE_CONFIG_S3_PROVIDER: Other
-      RCLONE_CONFIG_S3_ACCESS_KEY_ID: ${SEAWEEDFS_USER}
-      RCLONE_CONFIG_S3_SECRET_ACCESS_KEY: ${SEAWEEDFS_PASSWORD}
+      RCLONE_CONFIG_S3_ACCESS_KEY_ID: ${SEAWEEDFS_USER:-}
+      RCLONE_CONFIG_S3_SECRET_ACCESS_KEY: ${SEAWEEDFS_PASSWORD:-}
       RCLONE_CONFIG_S3_ENDPOINT: http://seaweedfs:8333
       RCLONE_CONFIG_S3_FORCE_PATH_STYLE: "true"
     networks: [backend]
@@ -226,10 +282,18 @@ services:
     profiles: ["minio"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        : "$${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in .env}"
+        : "$${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in .env}"
+        exec /usr/bin/docker-entrypoint.sh "$$@"
+      - minio
     command: ["server", "/data", "--console-address", ":9001"]
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?is not set, see .env.example}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?is not set, see .env.example}
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-}
     ports:
       - "${BIND_IP:-127.0.0.1}:${MINIO_API_PORT:-9000}:9000"
       - "${BIND_IP:-127.0.0.1}:${MINIO_CONSOLE_PORT:-9001}:9001"
@@ -248,9 +312,18 @@ services:
     profiles: ["postgres"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        : "$${POSTGRES_USER:?Set POSTGRES_USER in .env}"
+        : "$${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}"
+        exec docker-entrypoint.sh "$$@"
+      - postgres
+    command: ["postgres"]
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:?is not set, see .env.example}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?is not set, see .env.example}
+      POSTGRES_USER: ${POSTGRES_USER:-}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
     ports:
       - "${BIND_IP:-127.0.0.1}:${POSTGRES_PORT:-5432}:5432"
     volumes:
@@ -271,9 +344,17 @@ services:
     profiles: ["pgadmin"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        : "$${PGADMIN_DEFAULT_EMAIL:?Set PGADMIN_EMAIL in .env}"
+        : "$${PGADMIN_DEFAULT_PASSWORD:?Set PGADMIN_PASSWORD in .env}"
+        exec /entrypoint.sh "$$@"
+      - pgadmin
     environment:
-      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:?is not set, see .env.example}
-      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?is not set, see .env.example}
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-}
       # непривилегированный порт: бинд на 80 требует повышения привилегий,
       # которое запрещено no-new-privileges
       PGADMIN_LISTEN_PORT: 8080
@@ -316,14 +397,21 @@ services:
       start_period: 15s
 
   grafana:
-    image: grafana/grafana:13.3.0
+    image: grafana/grafana:13.3.2
     profiles: ["monitoring"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        : "$${GF_SECURITY_ADMIN_PASSWORD:?Set GRAFANA_PASSWORD in .env}"
+        exec /run.sh "$$@"
+      - grafana
     environment:
       # применяются при первой инициализации volume; дальше — через UI
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?is not set, see .env.example}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-}
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
     ports:
@@ -345,7 +433,7 @@ services:
   # rslave: Docker Desktop не поддерживает propagation для /, а для метрик
   # CPU/RAM/диска она и не нужна.
   node-exporter:
-    image: quay.io/prometheus/node-exporter:v1.12.1
+    image: quay.io/prometheus/node-exporter:v1.13.1
     profiles: ["monitoring"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
@@ -399,7 +487,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     environment:
       REDIS_ADDR: redis://redis:6379
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
     networks: [backend]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:9121/health"]
@@ -409,12 +497,14 @@ services:
       start_period: 15s
 
   postgres-exporter:
-    image: quay.io/prometheuscommunity/postgres-exporter:v0.20.1
+    image: quay.io/prometheuscommunity/postgres-exporter:v0.21.1
     profiles: ["monitoring"]
     restart: unless-stopped
     security_opt: ["no-new-privileges:true"]
     environment:
-      DATA_SOURCE_NAME: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_USER}?sslmode=disable
+      DATA_SOURCE_URI: postgres:5432/?sslmode=disable
+      DATA_SOURCE_USER: ${POSTGRES_USER:-}
+      DATA_SOURCE_PASS: ${POSTGRES_PASSWORD:-}
     networks: [backend]
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "-", "http://localhost:9187/"]
@@ -433,7 +523,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     command: ["--collect-all", "--compatible-mode"]
     environment:
-      MONGODB_URI: mongodb://${MONGO_ROOT_USER}:${MONGO_ROOT_PASSWORD}@mongodb:27017/?directConnection=true
+      MONGODB_URI: mongodb://mongodb:27017/?directConnection=true
+      MONGODB_USER: ${MONGO_ROOT_USER:-}
+      MONGODB_PASSWORD: ${MONGO_ROOT_PASSWORD:-}
     networks: [backend]
 
   # Как и у mongodb-exporter, в образе нет shell; живость проверяет Prometheus.
@@ -446,7 +538,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     command: ["--collect-all", "--compatible-mode"]
     environment:
-      MONGODB_URI: mongodb://${MONGO9_ROOT_USER}:${MONGO9_ROOT_PASSWORD}@mongodb9:27017/?directConnection=true
+      MONGODB_URI: mongodb://mongodb9:27017/?directConnection=true
+      MONGODB_USER: ${MONGO9_ROOT_USER:-}
+      MONGODB_PASSWORD: ${MONGO9_ROOT_PASSWORD:-}
     networks: [backend]
 
 networks:

@@ -42,13 +42,15 @@ docker compose ps         # дождаться статуса healthy у все�
 bash deploy/apply-profiles.sh   # остановит выключенное, поднимет включённое
 ```
 
+В `.env` достаточно учётных данных для выбранных сервисов. Например, для одного Redis нужны `COMPOSE_PROFILES=redis` и `REDIS_PASSWORD`. Если обязательное значение пропущено, `docker compose up -d --wait` сообщит о сбое запуска, а `docker compose logs <сервис>` покажет имя переменной.
+
 Данные выключенного сервиса остаются в volume: вернуть сервис = вернуть его в список и снова применить. Обычный `docker compose up -d` выключенное **не остановит** (compose не считает такие контейнеры сиротами) — поэтому и нужен `apply-profiles.sh`; автодеплой выполняет то же приведение состава на каждом деплое. Все команды дальше видят только включённый набор: `ps`, `logs`, `backup.sh` (состав копии фиксируется в её `manifest.txt`), `restore.sh`. pgAdmin работает и без `postgres` — им можно управлять внешними базами.
 
 В `.env`, созданном до появления этой настройки, переменной нет, а без неё активный набор пуст. Автодеплой дописывает недостающие переменные сам (`deploy/ensure-env.sh` — прежний состав сервисов и недостающие креды); при ручном обновлении возьмите строки из `.env.example`.
 
 ## MongoDB 9 (опционально)
 
-Основная MongoDB 8.0 остаётся в профиле `mongodb` (сервис `mongodb`, replica set `rs0`). Для MongoDB 9.0 добавьте `mongodb9` в `COMPOSE_PROFILES`:
+Основная MongoDB 8.0 работает в профиле `mongodb` (сервис `mongodb`, replica set `rs0`). Для запуска MongoDB 9.0 задайте `MONGO9_ROOT_USER` и `MONGO9_ROOT_PASSWORD` в `.env` и добавьте `mongodb9` в `COMPOSE_PROFILES`.
 
 ```bash
 # Для старого .env: добавить отсутствующие MONGO9_* без смены существующих значений
@@ -57,7 +59,7 @@ bash deploy/ensure-env.sh
 bash deploy/apply-profiles.sh
 ```
 
-Сервис `mongodb9` использует replica set `rs9`, отдельные тома `mongo9_data`, `mongo9_config`, `mongo9_keyfile` и учётные данные `MONGO9_ROOT_USER` / `MONGO9_ROOT_PASSWORD`. Снаружи доступен порт `MONGO9_PORT` (по умолчанию `27018`), внутри сети — `mongodb9:27017`:
+Сервис `mongodb9` использует replica set `rs9` и отдельные тома `mongo9_data`, `mongo9_config`, `mongo9_keyfile`. Снаружи доступен порт `MONGO9_PORT` (по умолчанию `27018`), внутри сети — `mongodb9:27017`:
 
 ```text
 mongodb://root:<MONGO9_ROOT_PASSWORD>@mongodb9:27017/?replicaSet=rs9&authSource=admin
@@ -75,7 +77,7 @@ bash deploy/apply-profiles.sh
 ```
 
 - **Grafana** — `http://<host>:3000`. Дашборд «Обзор стека» (статусы таргетов, хост, контейнеры) провижнится из `monitoring/grafana/dashboards/` автоматически; свои дашборды экспортируйте туда же JSON-ом — они попадут в git и на все серверы. Готовые дашборды сообщества (Dashboards → New → Import, по ID): 1860 — Node Exporter Full, 14282 — cAdvisor, 763 — Redis, 9628 — PostgreSQL, 2583 — MongoDB, 10991 — RabbitMQ.
-- **Prometheus** — `http://<host>:9090`, Status → Target health: все цели должны быть `up` (таргет выключенного в профилях сервиса будет `down` — это ожидаемо). Мониторинг сам не включает `mongodb9`; для работающей цели `mongodb9` нужны оба профиля, `mongodb9` и `monitoring`. Хранение: 15 дней, максимум 2 ГБ.
+- **Prometheus** — `http://<host>:9090`. При выключенной базе её экспортёр остаётся доступен, а метрика `redis_up`, `pg_up` или `mongodb_up` равна `0`. Prometheus помечает прямые цели RabbitMQ и SeaweedFS как `down`, когда эти сервисы выключены. Для метрик MongoDB 9 включите оба профиля, `mongodb9` и `monitoring`. Метрики хранятся до 15 дней и занимают до 2 ГБ.
 - Экспортеры наружу не публикуются (только внутри docker-сети). Метрики в онлайн-бэкап не входят (эфемерные данные); volumes Prometheus и Grafana попадают в `backup-cold.sh` как и все остальные.
 
 ## Доступ снаружи
