@@ -109,6 +109,21 @@ jobs:
             exit 1
           fi
 
+      - name: Проверить пароль Redis из окружения контейнера
+        run: |
+          EMPTY_ENV=$(mktemp)
+          trap 'rm -f "$EMPTY_ENV"' EXIT
+          REDIS_CHECK=$(docker compose --env-file "$EMPTY_ENV" run --no-deps -d --rm -T \
+            -e REDISCLI_AUTH=ci-redis-check redis)
+          trap 'docker stop "$REDIS_CHECK" >/dev/null 2>&1 || true; rm -f "$EMPTY_ENV"' EXIT
+          for _ in {1..30}; do
+            REPLY=$(docker exec "$REDIS_CHECK" env -u REDISCLI_AUTH redis-cli ping 2>/dev/null || true)
+            [[ -z "$REPLY" ]] || break
+            sleep 1
+          done
+          test "$REPLY" = 'NOAUTH Authentication required.'
+          test "$(docker exec "$REDIS_CHECK" redis-cli ping)" = PONG
+
       - name: Поднять стек и дождаться healthy
         run: |
           uname -r

@@ -144,9 +144,13 @@ services:
       - -ec
       - |
         : "$${REDISCLI_AUTH:?Set REDIS_PASSWORD in .env}"
+        if [ "$${1:-}" = redis-server ]; then
+          shift
+          set -- redis-server --requirepass "$$REDISCLI_AUTH" "$$@"
+        fi
         exec docker-entrypoint.sh "$$@"
       - redis
-    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-}", "--appendonly", "yes"]
+    command: ["redis-server", "--appendonly", "yes"]
     environment:
       # redis-cli в healthcheck читает пароль отсюда — не нужен флаг -a
       REDISCLI_AUTH: ${REDIS_PASSWORD:-}
@@ -210,14 +214,16 @@ services:
       - |
         : "$${AWS_ACCESS_KEY_ID:?Set SEAWEEDFS_USER in .env}"
         : "$${AWS_SECRET_ACCESS_KEY:?Set SEAWEEDFS_PASSWORD in .env}"
+        if [ "$${1:-}" = mini ]; then
+          shift
+          set -- mini "-admin.user=$$AWS_ACCESS_KEY_ID" "-admin.password=$$AWS_SECRET_ACCESS_KEY" "$$@"
+        fi
         exec /entrypoint.sh "$$@"
       - seaweedfs
     command:
       - mini
       - -dir=/data
       - -ip=seaweedfs
-      - -admin.user=${SEAWEEDFS_USER:-}
-      - -admin.password=${SEAWEEDFS_PASSWORD:-}
       # prometheus-метрики (порт только внутри docker-сети)
       - -metricsPort=9327
       # в новых релизах телеметрия включена по умолчанию
