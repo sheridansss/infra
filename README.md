@@ -48,7 +48,7 @@ bash deploy/apply-profiles.sh   # остановит выключенное, п�
 
 ## MongoDB 9 (опционально)
 
-Основная MongoDB 8.0 остаётся в профиле `mongodb` (сервис `mongodb`, replica set `rs0`). Для MongoDB 9.0 добавьте `mongodb9` в `COMPOSE_PROFILES`:
+Основная MongoDB 8.0 работает в профиле `mongodb` (сервис `mongodb`, replica set `rs0`). Для запуска MongoDB 9.0 задайте `MONGO9_ROOT_USER` и `MONGO9_ROOT_PASSWORD` в `.env` и добавьте `mongodb9` в `COMPOSE_PROFILES`.
 
 ```bash
 # Для старого .env: добавить отсутствующие MONGO9_* без смены существующих значений
@@ -57,7 +57,7 @@ bash deploy/ensure-env.sh
 bash deploy/apply-profiles.sh
 ```
 
-Сервис `mongodb9` использует replica set `rs9`, отдельные тома `mongo9_data`, `mongo9_config`, `mongo9_keyfile` и учётные данные `MONGO9_ROOT_USER` / `MONGO9_ROOT_PASSWORD`. Снаружи доступен порт `MONGO9_PORT` (по умолчанию `27018`), внутри сети — `mongodb9:27017`:
+Сервис `mongodb9` использует replica set `rs9` и отдельные тома `mongo9_data`, `mongo9_config`, `mongo9_keyfile`. Снаружи доступен порт `MONGO9_PORT` (по умолчанию `27018`), внутри сети — `mongodb9:27017`:
 
 ```text
 mongodb://root:<MONGO9_ROOT_PASSWORD>@mongodb9:27017/?replicaSet=rs9&authSource=admin

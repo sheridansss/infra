@@ -94,10 +94,20 @@ services:
     depends_on:
       mongo9-keyfile:
         condition: service_completed_successfully
+    # Compose интерполирует переменные до отбора профилей, поэтому проверяем
+    # обязательные для MongoDB 9 значения при запуске контейнера.
+    entrypoint:
+      - bash
+      - -ec
+      - |
+        : "$${MONGO_INITDB_ROOT_USERNAME:?Set MONGO9_ROOT_USER in .env}"
+        : "$${MONGO_INITDB_ROOT_PASSWORD:?Set MONGO9_ROOT_PASSWORD in .env}"
+        exec docker-entrypoint.sh "$$@"
+      - mongodb9 # $0 для bash -c, чтобы сохранить все аргументы command
     command: ["--replSet", "rs9", "--keyFile", "/data/keyfile/mongo-keyfile", "--bind_ip_all"]
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGO9_ROOT_USER:?is not set, see .env.example}
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO9_ROOT_PASSWORD:?is not set, see .env.example}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO9_ROOT_USER:-}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO9_ROOT_PASSWORD:-}
     ports:
       - "${BIND_IP:-127.0.0.1}:${MONGO9_PORT:-27018}:27017"
     volumes:
@@ -447,7 +457,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     command: ["--collect-all", "--compatible-mode"]
     environment:
-      MONGODB_URI: mongodb://${MONGO9_ROOT_USER}:${MONGO9_ROOT_PASSWORD}@mongodb9:27017/?directConnection=true
+      MONGODB_URI: mongodb://mongodb9:27017/?directConnection=true
+      MONGODB_USER: ${MONGO9_ROOT_USER:-}
+      MONGODB_PASSWORD: ${MONGO9_ROOT_PASSWORD:-}
     networks: [backend]
 
 networks:

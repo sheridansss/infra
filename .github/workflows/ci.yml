@@ -97,6 +97,20 @@ jobs:
             echo "monitoring не должен включать MongoDB 9"; exit 1
           fi
 
+          # Старый .env без настроек MongoDB 9, в том числе с мониторингом.
+          LEGACY_ENV=$(mktemp)
+          trap 'rm -f "$LEGACY_ENV"' EXIT
+          sed '/^MONGO9_/d' .env > "$LEGACY_ENV"
+          LEGACY_CONFIG=$(COMPOSE_PROFILES=mongodb,redis,rabbitmq,minio,postgres,pgadmin,monitoring \
+            docker compose --env-file "$LEGACY_ENV" config --quiet 2>&1) || {
+              printf '%s\n' "$LEGACY_CONFIG" >&2
+              exit 1
+            }
+          if [[ "$LEGACY_CONFIG" == *MONGO9_* ]]; then
+            printf '%s\n' "$LEGACY_CONFIG" >&2
+            exit 1
+          fi
+
       - name: Поднять стек и дождаться healthy
         run: |
           uname -r
