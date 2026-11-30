@@ -78,8 +78,8 @@ jobs:
       - uses: actions/checkout@v7
 
       # Исключённые проверки (обоснование):
-      #   487f4be7 (Passwords And Secrets) — FP на compose-интерполяции ${VAR:?...};
-      #     настоящие секреты ищет джоб secrets (trivy)
+      #   487f4be7 (Passwords And Secrets) — FP на подстановках переменных Compose.
+      #     Секреты проверяет джоб secrets (trivy).
       #   ce76b7d0 (Container Capabilities) — cap_drop под entrypoint'ы чужих
       #     официальных образов хрупок при их обновлениях; принято
       - name: KICS misconfig-скан (docker-compose, workflows)

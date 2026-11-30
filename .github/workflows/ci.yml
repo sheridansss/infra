@@ -97,6 +97,33 @@ jobs:
             echo "monitoring не должен включать MongoDB 9"; exit 1
           fi
 
+          # Compose должен загрузить все профили без заданных учётных данных.
+          EMPTY_ENV=$(mktemp)
+          trap 'rm -f "$EMPTY_ENV"' EXIT
+          CONFIG_OUTPUT=$(docker compose --env-file "$EMPTY_ENV" --profile '*' config --quiet 2>&1) || {
+            printf '%s\n' "$CONFIG_OUTPUT" >&2
+            exit 1
+          }
+          if [[ "$CONFIG_OUTPUT" == *"variable is not set"* ]]; then
+            printf '%s\n' "$CONFIG_OUTPUT" >&2
+            exit 1
+          fi
+
+      - name: Проверить пароль Redis из окружения контейнера
+        run: |
+          EMPTY_ENV=$(mktemp)
+          trap 'rm -f "$EMPTY_ENV"' EXIT
+          REDIS_CHECK=$(docker compose --env-file "$EMPTY_ENV" run --no-deps -d --rm -T \
+            -e REDISCLI_AUTH=ci-redis-check redis)
+          trap 'docker stop "$REDIS_CHECK" >/dev/null 2>&1 || true; rm -f "$EMPTY_ENV"' EXIT
+          for _ in {1..30}; do
+            REPLY=$(docker exec "$REDIS_CHECK" env -u REDISCLI_AUTH redis-cli ping 2>/dev/null || true)
+            [[ -z "$REPLY" ]] || break
+            sleep 1
+          done
+          test "$REPLY" = 'NOAUTH Authentication required.'
+          test "$(docker exec "$REDIS_CHECK" redis-cli ping)" = PONG
+
       - name: Поднять стек и дождаться healthy
         run: |
           uname -r
@@ -275,9 +302,14 @@ jobs:
           sed -i "s/^GRAFANA_PASSWORD=.*/GRAFANA_PASSWORD=$GPW/" .env
           test "$(docker compose config --services | sort | xargs)" = "minio mongo-keyfile mongodb pgadmin postgres rabbitmq redis"
 
-          # реальное выключение: оставляем redis и postgres, apply-profiles
-          # должен остановить и удалить остальные контейнеры (volumes остаются)
-          sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=redis,postgres/' .env
+          # Оставляем только Redis, PostgreSQL и их учётные данные.
+          FULL_ENV=$(mktemp)
+          trap 'rm -f "$FULL_ENV"' EXIT
+          cp .env "$FULL_ENV"
+          {
+            echo 'COMPOSE_PROFILES=redis,postgres'
+            grep -E '^(REDIS_PASSWORD|POSTGRES_USER|POSTGRES_PASSWORD)=' "$FULL_ENV"
+          } > .env
           bash deploy/apply-profiles.sh
           test "$(docker compose ps -a --services | sort | xargs)" = "postgres redis"
           docker volume inspect services_minio_data > /dev/null
@@ -300,6 +332,7 @@ jobs:
           fi
 
           # вернуть полный состав — выключение обратимо
+          cp "$FULL_ENV" .env
           sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=mongodb,mongodb9,redis,rabbitmq,seaweedfs,minio,postgres,pgadmin,monitoring/' .env
           bash deploy/apply-profiles.sh
           docker compose ps --services | grep -qx minio
