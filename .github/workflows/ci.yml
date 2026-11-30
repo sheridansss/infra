@@ -109,7 +109,7 @@ jobs:
             exit 1
           fi
 
-      - name: Проверить пароль Redis из окружения контейнера
+      - name: Проверить пароль и команды Redis
         run: |
           EMPTY_ENV=$(mktemp)
           trap 'rm -f "$EMPTY_ENV"' EXIT
@@ -123,6 +123,8 @@ jobs:
           done
           test "$REPLY" = 'NOAUTH Authentication required.'
           test "$(docker exec "$REDIS_CHECK" redis-cli ping)" = PONG
+          docker compose --env-file "$EMPTY_ENV" run --no-deps --rm -T \
+            -e REDISCLI_AUTH=ci-redis-check redis redis-server --version | grep -q '^Redis server v='
 
       - name: Поднять стек и дождаться healthy
         run: |
