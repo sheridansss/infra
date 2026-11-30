@@ -144,13 +144,13 @@ services:
       - -ec
       - |
         : "$${REDISCLI_AUTH:?Set REDIS_PASSWORD in .env}"
-        if [ "$${1:-}" = redis-server ]; then
-          shift
-          set -- redis-server --requirepass "$$REDISCLI_AUTH" "$$@"
+        if [ "$$#" -eq 0 ]; then
+          set -- redis-server --requirepass "$$REDISCLI_AUTH" --appendonly yes
         fi
         exec docker-entrypoint.sh "$$@"
       - redis
-    command: ["redis-server", "--appendonly", "yes"]
+    # Пустая команда включает штатный запуск из entrypoint.
+    command: []
     environment:
       # redis-cli в healthcheck читает пароль отсюда — не нужен флаг -a
       REDISCLI_AUTH: ${REDIS_PASSWORD:-}
