@@ -77,7 +77,7 @@ jobs:
       #   ce76b7d0 (Container Capabilities) — cap_drop под entrypoint'ы чужих
       #     официальных образов хрупок при их обновлениях; принято
       - name: KICS misconfig-скан (docker-compose, workflows)
-        uses: checkmarx/kics-github-action@4a16c2130b02104dc2624c133d5224080e7cc49b # v2.2.1
+        uses: checkmarx/kics-github-action@5452991e26981bafd49ea1b871c116e49b27fdb7 # v2.2.3
         with:
           path: .
           fail_on: high,medium
